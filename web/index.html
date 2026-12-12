@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StreamRec — Real-time Two-Stage Recommender (Live Demo)</title>
+<meta name="description" content="A real-time recommender system: ALS embeddings, multi-source candidate generation, a feature store, learned ranking, diversity re-ranking and A/B testing. Click titles and watch recommendations update live." />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">▶</span> StreamRec <span class="tag">live demo</span></div>
+  <nav>
+    <a href="#demo">Recommend</a><a href="#eval">Offline eval</a><a href="#arch">Architecture</a>
+    <a class="gh" href="https://github.com/Amanverma1011/streamrec" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>Recommendations that react to what you just watched.</h1>
+    <p>Two-stage recommender: ALS embeddings, co-visitation and trending each propose candidates, a learned ranker scores them using features from an online/offline feature store, and an MMR pass diversifies the slate. Click any title to "watch" it: the event updates your embedding (ALS fold-in), session features and co-visitation, and the slate re-ranks instantly.</p>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section id="demo" class="card">
+    <div class="toolbar">
+      <label>Viewer<select id="persona"></select></label>
+      <label>Ranking variant<select id="variant">
+        <option value="ab">A/B assigned (sticky by user)</option>
+        <option value="two_stage">two-stage ranker</option>
+        <option value="two_stage_diverse">two-stage + diversity</option>
+        <option value="als">ALS only</option>
+        <option value="popularity">popularity only</option>
+      </select></label>
+      <label>Slate size<select id="k"><option>8</option><option selected>12</option><option>20</option></select></label>
+    </div>
+    <div class="pipe" id="pipe"></div>
+    <div class="layout">
+      <div>
+        <h3>Recommended for you <span class="muted small" id="variantTag"></span></h3>
+        <div class="grid" id="recs"></div>
+      </div>
+      <aside>
+        <h3>Your session</h3>
+        <div id="session" class="session"></div>
+        <h3>Taste profile</h3>
+        <div id="taste"></div>
+        <h3>Watch history <span class="muted small" id="histN"></span></h3>
+        <div id="history" class="history"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="eval" class="card">
+    <h2>Offline evaluation <span class="muted small">(temporal 80/20 split per user · 1,500 users · 400 titles)</span></h2>
+    <table class="tbl" id="evalTbl"><thead><tr><th>Variant</th><th>Recall@10</th><th>NDCG@10</th><th>Hit@10</th><th>Coverage</th><th>Diversity</th><th>p50</th></tr></thead><tbody></tbody></table>
+    <p class="muted small" id="evalNote"></p>
+    <h3>Ranker feature weights (standardised logistic regression)</h3>
+    <div id="weights" class="weights"></div>
+  </section>
+
+  <section id="arch" class="card">
+    <h2>Architecture</h2>
+    <pre class="diagram">
+  OFFLINE (batch, hourly/daily)                               ONLINE (per request, ~5-15 ms)
+  ─────────────────────────────                               ────────────────────────────────────────────
+  event log ─► temporal split ─► implicit ALS ──► item/user embeddings ─┐
+            └─► co-visitation (session windows) ─► item→item table ─────┤   request(user)
+            └─► decayed popularity ─► trending list ────────────────────┤     ├─ ALS ANN top-100   ┐
+            └─► offline features (genre affinity, activity) ─► feature  │     ├─ co-visit(session) ├─► ∪ − seen
+                                                               store ───┤     └─ trending top-40   ┘
+            └─► ranker training (stage-1 on prefix, labels on suffix)   │     ─► features (offline ⊕ online)
+                 ─► logistic ranker weights ────────────────────────────┘     ─► ranker ─► MMR ─► slate
+                                                                              ─► A/B bucket = hash(exp, user)
+  stream: watch event ─► session + history (feature store) ─► co-visit update ─► ALS fold-in of user vector</pre>
+    <ul class="bullets">
+      <li><b>Why two stages?</b> Retrieval must be cheap over the whole catalogue; ranking can afford rich features over ~200 candidates.</li>
+      <li><b>Multiple retrieval sources</b> cover each other's blind spots: ALS (long-term taste), co-visitation (what you're doing right now), trending (cold start).</li>
+      <li><b>No leakage:</b> stage-1 models are trained on a history prefix, and the ranker learns from the held-out suffix. Evaluation uses a strict temporal split.</li>
+      <li><b>Real-time without retraining:</b> one 32×32 solve folds a new event into the user's embedding.</li>
+    </ul>
+  </section>
+</main>
+<footer>Built by Aman Verma · <a href="https://github.com/Amanverma1011/streamrec">source</a> · Python: NumPy + FastAPI · this page: exported model artefacts + JS serving tier</footer>
+<script src="model.js"></script>
+<script src="rec.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
